@@ -1,3 +1,5 @@
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { Request, Response, Router } from 'express'
 import { Config } from '@/util/config'
 import { XMLParser, XMLBuilder, XMLValidator } from 'fast-xml-parser'
@@ -5,9 +7,36 @@ import { Metadata } from '../thinq'
 
 const XML_HEADER = '<?xml version="1.0" encoding="utf-8" standalone="yes"?>'
 
-const deviceMeta: Record<string, Metadata> = {}
+const deviceMeta = new Map<string, Metadata>()
+let deviceMetaFile: string | undefined
+
 export function getDeviceMetadata(id: string) {
-    return deviceMeta[id]
+    return deviceMeta.get(id)
+}
+
+// A device introduces itself over HTTP when it starts. If only rethink is restarted, it just reconnects, and gets turned
+// away for minutes before it introduces itself again, unless we remember what it is.
+export function loadDeviceMetadata(file: string) {
+    deviceMetaFile = file
+    deviceMeta.clear()
+    try {
+        const known = JSON.parse(readFileSync(file, 'utf-8')) as Record<string, Metadata>
+        for (const [id, meta] of Object.entries(known)) deviceMeta.set(id, meta)
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`cannot read ${file}:`, err)
+    }
+}
+
+function setDeviceMetadata(id: string, meta: Metadata) {
+    if (isDeepStrictEqual(deviceMeta.get(id), meta)) return
+    deviceMeta.set(id, meta)
+    if (!deviceMetaFile) return
+    try {
+        writeFileSync(`${deviceMetaFile}.tmp`, JSON.stringify(Object.fromEntries(deviceMeta), null, 4))
+        renameSync(`${deviceMetaFile}.tmp`, deviceMetaFile)
+    } catch (err) {
+        console.warn(`cannot write ${deviceMetaFile}:`, err)
+    }
 }
 
 function xmlParser(req: Request, res: Response, next: () => void) {
@@ -50,11 +79,11 @@ export function routes(config: Config) {
         if (!deviceId) return res.status(400).end()
 
         if (modelName && deviceType)
-            deviceMeta[deviceId] = {
+            setDeviceMetadata(deviceId, {
                 deviceType,
                 modelId: modelName,
                 modelName,
-            }
+            })
 
         if (req.body?.lgedmRoot?.itemList?.item === 'DM_SETTING_INFO_GET_URI') {
             response.itemList = {

@@ -8,7 +8,7 @@ import { Broker } from './cloud/mqtt-broker'
 import * as tls from 'node:tls'
 import * as net from 'node:net'
 import { X509Certificate } from 'node:crypto'
-import { routes as thinq1Routes } from './cloud/thinq1/http'
+import { loadDeviceMetadata, routes as thinq1Routes } from './cloud/thinq1/http'
 import { routes as thinq2Routes } from './cloud/thinq2/provisioning'
 import { DeviceAcceptor as T1Acceptor } from './cloud/thinq1/device'
 import { DeviceAcceptor as T2Acceptor } from './cloud/thinq2/device'
@@ -95,6 +95,7 @@ function t1setup(manager: DeviceManager) {
         next()
     })
 
+    loadDeviceMetadata(resolve(configDir, 'thinq1-devices.json'))
     app.use(thinq1Routes(config))
 
     // fallback
